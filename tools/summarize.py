@@ -34,6 +34,10 @@ DEFAULT_SCATTER_SCORE_COLS = ["coverage", "lddt_muscle_conf"]
 #: monitored" (CPU-only tool, or a run made before GPU tracking existed).
 GPU_MEM_COL = "max_gpu_mem"
 
+#: Peak resident memory in MiB of the snakemake job, from the benchmark
+#: file (NA for jobs killed by SLURM).
+RAM_COL = "max_rss"
+
 #: Wall time in seconds of the tool process alone, recorded by the align rule
 #: without conda startup and file copies. "s" is the whole snakemake job.
 #: -1 means the alignment failed.
@@ -124,7 +128,8 @@ argparser.add_argument(
 argparser.add_argument(
     '--lddt_runtime_labels', action='store_true',
     help="In the scatter plot of --scatterplot_lddt, label each tool's "
-         "point with its mean runtime."
+         "point with its mean runtime, peak RAM and (for GPU tools) peak "
+         "VRAM."
 )
 argparser.add_argument(
     '--average-replicas', action='store_true', dest='average_replicas',
@@ -154,6 +159,12 @@ argparser.add_argument(
     '--runtime_line', action='store_true',
     help="In the SP/TC bar plot, show the runtime as red dots connected by a red "
          "line on a second y axis (right hand side) instead of labels."
+)
+argparser.add_argument(
+    '--barplot_label_y', type=float, default=None, metavar='Y',
+    help="Height of the centre of the runtime labels in the bar plot, in "
+         "score units (e.g. 0.45). Default: halfway between the lowest "
+         "mean TC and the highest mean SP-Score."
 )
 argparser.add_argument(
     '--barplot_output', type=str, default=None, metavar='PATH',
@@ -270,7 +281,7 @@ def make_merged_df(run_names: List[str], tools: Set[str]) -> pd.DataFrame:
     merged_df = pd.concat(dfs, ignore_index=True)
 
     # Treat -1 as "not available" so it is excluded from averages
-    for _col in STRUCT_SCORE_COLS + [GPU_MEM_COL, TOOL_TIME_COL]:
+    for _col in STRUCT_SCORE_COLS + [GPU_MEM_COL, RAM_COL, TOOL_TIME_COL]:
         if _col in merged_df.columns:
             merged_df[_col] = merged_df[_col].replace(-1, np.nan)
 
@@ -392,6 +403,11 @@ def gpu_mem_cols(frame: pd.DataFrame) -> List[str]:
     if GPU_MEM_COL in frame.columns and frame[GPU_MEM_COL].notna().any():
         return [GPU_MEM_COL]
     return []
+
+
+def ram_cols(frame: pd.DataFrame) -> List[str]:
+    """The peak RAM column, if the results files have it."""
+    return [RAM_COL] if RAM_COL in frame.columns else []
 
 
 if __name__ == '__main__':
@@ -669,20 +685,29 @@ if __name__ == '__main__':
             _gpu_cols = gpu_mem_cols(df_sorted)
             print(df_sorted[
                 ["run_name", "tool", "sample", "SP-Score", "TC"] + _lddt_cols
-                + [time_col, "h:m:s", "max_rss"] + _gpu_cols + ["success"]
+                + [time_col, "h:m:s"] + ram_cols(df_sorted) + _gpu_cols
+                + ["success"]
             ].to_string(index=False))
     else:
         with pd.option_context('display.max_columns', None, 'display.width', None):
             _lddt_cols = struct_score_cols(df)
-            _cols = ["SP-Score", "TC"] + _lddt_cols + [time_col] + gpu_mem_cols(df) + ["success"]
+            _mem_cols = ram_cols(df) + gpu_mem_cols(df)
+            _cols = (["SP-Score", "TC"] + _lddt_cols + [time_col]
+                     + _mem_cols + ["success"])
+            # Memory is the peak over all families (like in the FAMSA2
+            # paper), everything else the mean.
+            _agg = {c: "max" if c in _mem_cols else "mean" for c in _cols}
+            if _mem_cols:
+                print(f"{', '.join(_mem_cols)}: peak over all samples "
+                      "(MiB); other columns: mean.")
             print(
                 df.groupby(
                     ["run_name", "tool"]
-                )[_cols].mean()
+                )[_cols].agg(_agg)
             )
             print("Total:")
             print(
-                df.groupby(["tool"])[_cols].mean()
+                df.groupby(["tool"])[_cols].agg(_agg)
             )
 
     if args.barplots or args.scatterplot_lddt is not None:
@@ -724,6 +749,7 @@ if __name__ == '__main__':
                     output_path=plot_path(f"{name}_barplot.pdf"),
                     title=plot_title, font_size=plot_fontsize, tool_name_map=tool_name_map,
                     time_col=time_col, runtime_line=args.runtime_line,
+                    label_y=args.barplot_label_y,
                     sort_by_score=not args.fixed_order)
         if args.scatterplot_lddt is not None:
             score_cols = (args.scatterplot_lddt

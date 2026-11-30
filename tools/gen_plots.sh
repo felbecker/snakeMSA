@@ -2,26 +2,20 @@
 python tools/summarize.py -i learnMSA_pub_homfam competition_pub_homfam \
 --average-replicas --all \
 --tools learnMSA learnMSA_struct clustalo famsa mafft muscle_super5 t-coffee kalign \
---barplots --barplot_title " " --barplot_fontsize 12 \
+--barplots --barplot_title "HomFam" --barplot_fontsize 12 --barplot_label_y 0.5 \
 --barplot_tool_names tools/tool_names.txt
 
 python tools/summarize.py -i learnMSA_pub_homfam competition_pub_homfam \
 --average-replicas --all \
 --tools learnMSA learnMSA_struct clustalo famsa mafft muscle_super5 t-coffee kalign \
---scatterplot_lddt --barplot_title " " --barplot_fontsize 12 \
+--scatterplot_lddt --barplot_title "HomFam" --barplot_fontsize 12 \
 --barplot_tool_names tools/tool_names.txt
 
 # extHomFam
 python tools/summarize.py -i learnMSA_pub_ext_homfam competition_pub_ext_homfam \
 --average-replicas --all \
 --tools learnMSA learnMSA_struct clustalo famsa mafft_dpparttree muscle_super5 \
---barplots --barplot_title " " --barplot_fontsize 12 \
---barplot_tool_names tools/tool_names.txt
-
-python tools/summarize.py -i learnMSA_pub_ext_homfam competition_pub_ext_homfam \
---average-replicas --all \
---tools learnMSA learnMSA_struct clustalo famsa mafft_dpparttree muscle_super5 \
---scatterplot_lddt --barplot_title " " --barplot_fontsize 12 \
+--barplots --barplot_title "extHomFam" --barplot_fontsize 12 --barplot_label_y 0.51 \
 --barplot_tool_names tools/tool_names.txt
 
 # LearnMSA embeddings vs 3Di

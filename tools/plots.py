@@ -14,6 +14,18 @@ import seaborn as sns
 
 # Colors are a function of the tool name in the data only, so a tool has the
 # same color in every plot, whatever other tools are shown next to it.
+#: Peak RAM and GPU memory in MiB, see RAM_COL and GPU_MEM_COL in
+#: summarize.py.
+RAM_COL = "max_rss"
+GPU_MEM_COL = "max_gpu_mem"
+
+#: Line spacing of the multi-line runtime labels (matplotlib default 1.2).
+LABEL_LINESPACING = 1.35
+
+#: Style of the VRAM line of a runtime label, which sets it apart from the
+#: RAM line above it without spelling out "VRAM".
+VRAM_STYLE = dict(color="#1f5fbf", fontstyle="italic")
+
 PALETTE = sns.color_palette("deep") + sns.color_palette("tab20b")[0::4]
 
 # Fixed palette slots of known tools, so that they never share a color.
@@ -122,15 +134,89 @@ def sorted_tools(
 def format_runtime(seconds: float) -> str:
     """A runtime label in the largest fitting unit (s, m or h)."""
     if seconds >= 3600:
-        return f"{seconds / 3600:.2f} h"
+        return f"{seconds / 3600:.2f}h"
     if seconds >= 60:
-        return f"{seconds / 60:.1f} m"
-    return f"{seconds:.0f} s"
+        return f"{seconds / 60:.1f}m"
+    return f"{seconds:.0f}s"
+
+
+def format_mem(mib: float) -> str:
+    """A memory label in GB (1024 MiB) from 1 GB on, otherwise in MB."""
+    if mib >= 1024:
+        return f"{mib / 1024:.1f} GB"
+    return f"{mib:.0f} MB"
+
+
+def resource_cols(data: pd.DataFrame, time_col: str) -> List[str]:
+    """The runtime column and the memory columns present in ``data``."""
+    return [time_col] + [c for c in (RAM_COL, GPU_MEM_COL)
+                         if c in data.columns]
+
+
+def tool_resources(data: pd.DataFrame, time_col: str) -> pd.DataFrame:
+    """Per tool, the mean runtime and the peak RAM and VRAM over all
+    samples (the peak, like the memory reported in the FAMSA2 paper)."""
+    cols = resource_cols(data, time_col)
+    return data.groupby("tool")[cols].agg(
+        {c: "mean" if c == time_col else "max" for c in cols})
+
+
+def resource_label(resources: pd.Series, time_col: str) -> str:
+    """Runtime label of a tool with its peak RAM on a second line.
+    ``resources`` is the row of the tool in ``tool_resources``."""
+    lines = [format_runtime(resources[time_col])]
+    ram = resources.get(RAM_COL, np.nan)
+    if not pd.isna(ram):
+        lines.append(format_mem(ram))
+    return "\n".join(lines)
+
+
+def vram_label(resources: pd.Series) -> Optional[str]:
+    """Peak VRAM of a tool, or *None* if it did not use the GPU."""
+    vram = resources.get(GPU_MEM_COL, np.nan)
+    # CPU-only tools record 0 (or -1, NaN after make_merged_df)
+    if pd.isna(vram) or vram <= 0:
+        return None
+    return format_mem(vram)
+
+
+def annotate_resources(
+    ax: plt.Axes,
+    resources: pd.Series,
+    time_col: str,
+    xy: Tuple[float, float],
+    xytext: Tuple[float, float],
+    ha: str,
+    va: str,
+    font_size: float,
+    zorder: Optional[float] = None,
+) -> None:
+    """Draw the runtime label of a tool (``resource_label``) at ``xy``,
+    offset by ``xytext`` points, and its peak VRAM in ``VRAM_STYLE``
+    directly below it."""
+    style = dict(
+        textcoords="offset points", ha=ha, fontsize=font_size,
+        linespacing=LABEL_LINESPACING,
+        path_effects=[pe.withStroke(linewidth=3, foreground="white")],
+    )
+    if zorder is not None:
+        style["zorder"] = zorder
+    main = ax.annotate(resource_label(resources, time_col), xy,
+                       xytext=xytext, va=va, color="black", **style)
+    vram = vram_label(resources)
+    if vram is not None:
+        # anchored to the bottom of the main label, so it follows it
+        # whatever its number of lines
+        anchor_x = {"left": 0.0, "center": 0.5, "right": 1.0}[ha]
+        gap = (LABEL_LINESPACING - 1) * font_size
+        ax.annotate(vram, (anchor_x, 0.0), xycoords=main,
+                    xytext=(0, -gap), va="top", **VRAM_STYLE, **style)
 
 
 def draw_runtime(
     ax: plt.Axes,
-    seconds: pd.Series,
+    resources: pd.DataFrame,
+    time_col: str,
     display_order: List[str],
     label_y: float,
     font_size: float,
@@ -138,18 +224,20 @@ def draw_runtime(
 ) -> None:
     """Show the mean runtime of each tool.
 
-    By default, as a text label at height ``label_y`` over each bar. With
+    By default, as a text label at height ``label_y`` over each bar, with
+    the peak RAM and VRAM below it (see ``annotate_resources``). With
     ``runtime_line``, as red dots connected by a red line on a second y axis
     on the right hand side, in the unit that fits the largest runtime.
+    ``resources`` is the output of ``tool_resources``.
     """
-    seconds = seconds.loc[display_order]
+    resources = resources.loc[display_order]
+    seconds = resources[time_col]
     if not runtime_line:
-        for tool in display_order:
-            ax.text(
-                tool, label_y, format_runtime(seconds[tool]),
-                ha="center", va="center",
-                color="black", fontsize=font_size * 0.85,
-                path_effects=[pe.withStroke(linewidth=3, foreground="white")],
+        # bar k of a seaborn bar plot is centred on x = k
+        for k, tool in enumerate(display_order):
+            annotate_resources(
+                ax, resources.loc[tool], time_col, (k, label_y), (0, 0),
+                ha="center", va="center", font_size=font_size * 0.85,
             )
         return
 
@@ -214,9 +302,11 @@ def barplot(
     time_col: str = "s",
     runtime_line: bool = False,
     sort_by_score: bool = True,
+    label_y: Optional[float] = None,
 ) -> None:
     """Create a bar plot for a single run overlaying SP-Score (faded) and TC
-    (solid) bars, with mean runtime as a label over each bar group.
+    (solid) bars, with mean runtime, peak RAM and (for GPU tools) peak
+    VRAM as a label over each bar group.
 
     Parameters
     ----------
@@ -249,6 +339,10 @@ def barplot(
     sort_by_score:
         Sort the tools by score. If *False*, plot them in the order of
         *tools* (all tools in *df* in order of appearance if *None*).
+    label_y:
+        Height (in score units) of the centre of the runtime labels. If
+        *None*, halfway between the lowest mean TC and the highest mean
+        SP-Score.
     """
     sns.set_style("whitegrid")
 
@@ -265,7 +359,8 @@ def barplot(
         raise ValueError("No matching tools found in the dataframe.")
 
     data = df[df["tool"].isin(order)].copy()
-    means = data.groupby("tool")[["SP-Score", "TC", time_col]].mean()
+    means = data.groupby("tool")[["SP-Score", "TC"]].mean().join(
+        tool_resources(data, time_col))
 
     # Apply display-name mapping
     if tool_name_map:
@@ -303,9 +398,10 @@ def barplot(
     # Runtime labels centred on each bar group
     y_min = means["TC"].min()
     y_mid = means["SP-Score"].max()
-    label_y = y_min + (y_mid - y_min) / 2
-    draw_runtime(ax, means[time_col], display_order, label_y, font_size,
-                 runtime_line)
+    if label_y is None:
+        label_y = y_min + (y_mid - y_min) / 2
+    draw_runtime(ax, means[resource_cols(data, time_col)], time_col,
+                 display_order, label_y, font_size, runtime_line)
 
     ax.set_xlabel("")
     ax.set_ylabel("SP-Score (fade) / TC (solid)", fontsize=font_size)
@@ -392,7 +488,8 @@ def scatterplot_lddt(
     time_col:
         Runtime column for the labels, e.g. "s", "tool_s" or "runtime".
     runtime_labels:
-        Label each point with the mean runtime of its tool.
+        Label each point with the mean runtime, peak RAM and (for GPU
+        tools) peak VRAM of its tool.
     """
     sns.set_style("whitegrid")
 
@@ -426,7 +523,7 @@ def scatterplot_lddt(
             f"No tool has both {score_cols[0]} and {score_cols[1]}.")
     names = tool_name_map or {}
     if runtime_labels:
-        runtimes = data.groupby("tool")[time_col].mean()
+        resources = tool_resources(data, time_col)
 
     font_size = font_size if font_size is not None else 10
     fig, ax = plt.subplots(figsize=(7, 5))
@@ -441,12 +538,12 @@ def scatterplot_lddt(
             edgecolor=".2", linewidth=0.6, zorder=5,
             label=names.get(tool, tool).replace("\n", " "),
         )
-        if runtime_labels and not pd.isna(runtimes[tool]):
-            ax.annotate(
-                format_runtime(runtimes[tool]), (x, y),
-                xytext=(7, 7), textcoords="offset points",
-                fontsize=font_size * 0.8, color="black", zorder=6,
-                path_effects=[pe.withStroke(linewidth=3, foreground="white")],
+        if runtime_labels and not pd.isna(resources.loc[tool, time_col]):
+            # va="bottom": the extra lines grow upwards, away from the point
+            annotate_resources(
+                ax, resources.loc[tool], time_col, (x, y), (7, 7),
+                ha="left", va="bottom", font_size=font_size * 0.8,
+                zorder=6,
             )
 
     ax.set_xlabel(score_label(x_col), fontsize=font_size)
