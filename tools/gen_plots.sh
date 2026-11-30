@@ -1,15 +1,34 @@
 # HomFam
 python tools/summarize.py -i learnMSA_pub_homfam competition_pub_homfam \
---average-replicas --all --all-struct-scores \
+--average-replicas --all \
 --tools learnMSA learnMSA_struct clustalo famsa mafft muscle_super5 t-coffee kalign \
---barplots --barplot_title "HomFam Benchmark" --barplot_fontsize 12 \
---barplot_tool_names tools/tool_names.txt \
+--barplots --barplot_title " " --barplot_fontsize 12 \
+--barplot_tool_names tools/tool_names.txt
+
+python tools/summarize.py -i learnMSA_pub_homfam competition_pub_homfam \
+--average-replicas --all \
+--tools learnMSA learnMSA_struct clustalo famsa mafft muscle_super5 t-coffee kalign \
+--scatterplot_lddt --barplot_title " " --barplot_fontsize 12 \
+--barplot_tool_names tools/tool_names.txt
+
+# extHomFam
+python tools/summarize.py -i learnMSA_pub_ext_homfam competition_pub_ext_homfam \
+--average-replicas --all \
+--tools learnMSA learnMSA_struct clustalo famsa mafft_dpparttree muscle_super5 \
+--barplots --barplot_title " " --barplot_fontsize 12 \
+--barplot_tool_names tools/tool_names.txt
+
+python tools/summarize.py -i learnMSA_pub_ext_homfam competition_pub_ext_homfam \
+--average-replicas --all \
+--tools learnMSA learnMSA_struct clustalo famsa mafft_dpparttree muscle_super5 \
+--scatterplot_lddt --barplot_title " " --barplot_fontsize 12 \
+--barplot_tool_names tools/tool_names.txt
 
 # LearnMSA embeddings vs 3Di
 python tools/summarize.py -i learnMSA_pub_homfam \
 --average-replicas --all --all-struct-scores \
 --barplots --barplot_title "Embeddings vs 3Di (HomFam)" --barplot_fontsize 12 \
---barplot_tool_names tools/tool_names.txt \
+--barplot_tool_names tools/tool_names.txt
 
 # Homfam 3Di
 python tools/summarize.py -i learnMSA_pub_homfam competition_pub_homfam \
@@ -21,16 +40,16 @@ python tools/summarize.py -i learnMSA_pub_homfam competition_pub_homfam \
 
 # AFDB Clusters
 python tools/summarize.py -i learnMSA_pub_afdb_clusters competition_pub_afdb_clusters \
---average-replicas --all --all-struct-scores \
+--average-replicas --all \
 --tools learnMSA learnMSA_struct famsa foldmason muscle_3d muscle_3d_super7 \
---scatterplot_lddt --barplot_title "AFDB Clusters LDDT" --barplot_fontsize 12 \
---barplot_tool_names tools/tool_names_pdb.txt
+--scatterplot_lddt --barplot_title "AFDB Clusters" --barplot_fontsize 12 \
+--barplot_tool_names tools/tool_names_pdb.txt --lddt_runtime_labels
 
 # AFDB Max Cluster
 python tools/summarize.py -i learnMSA_pub_afdb_max_cluster competition_pub_afdb_max_cluster \
---average-replicas --all --all-struct-scores \
---scatterplot_lddt --barplot_title "AFDB Max Cluster (35k) LDDT" --barplot_fontsize 12 \
---barplot_tool_names tools/tool_names_pdb.txt
+--average-replicas --all \
+--scatterplot_lddt --barplot_title "AFDB Max Cluster (35k)" --barplot_fontsize 12 \
+--barplot_tool_names tools/tool_names_pdb.txt --lddt_runtime_labels
 
 # Homologous embeddings
 python tools/summarize.py -i reuse_learnMSA_struct learnMSA_pub_homfam \

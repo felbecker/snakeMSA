@@ -38,6 +38,10 @@ BENCHMARK_COLS = [
 #: lddt_fm), see STRUCT_COLUMNS in rules/score_msa.
 NUM_SCORES = 13
 
+#: Starts the stderr of an attempt in a history log (attempt_header in
+#: rules/align).
+ATTEMPT_MARK = "=== command: "
+
 ERROR_RE = re.compile(r"^Error in rule (\S+):$")
 SLURM_RE = re.compile(
     r"^\s+message: SLURM-job '(\d+)' failed, SLURM status is: '(\w+)'"
@@ -176,20 +180,45 @@ def files_to_write(job: KilledJob, tool_dir: str, sample: str
     }
 
 
+def last_attempt_stderr(err_history: str) -> str:
+    """The stderr of the last attempt in a history log written by the align
+    rule: everything after its last "=== command:" line."""
+    if not os.path.isfile(err_history):
+        return ""
+    with open(err_history, errors="replace") as history_file:
+        text = history_file.read()
+    start = text.rfind(ATTEMPT_MARK)
+    if start == -1:
+        return ""
+    newline = text.find("\n", start)
+    return "" if newline == -1 else text[newline + 1:]
+
+
 def write_files(job: KilledJob, tool_dir: str, sample: str) -> None:
     for path, content in files_to_write(job, tool_dir, sample).items():
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as out_file:
             out_file.write(content)
-    # record the reason next to the aligner's own log
+    # Record the reason next to the aligner's own stderr. The .err log holds
+    # only the latest attempt, and snakemake deletes it when the job starts
+    # again; the history (see history_log in rules/align) keeps the stderr of
+    # every attempt, also of jobs that SLURM killed.
     err_log = os.path.join(tool_dir, "logs", sample + ".err")
-    os.makedirs(os.path.dirname(err_log), exist_ok=True)
-    with open(err_log, "a") as err_file:
-        print(
-            f"SLURM job {job.slurm_id} ended with {job.state}; "
-            "marked as failed by tools/mark_slurm_failed.py",
-            file=err_file,
-        )
+    err_history = os.path.join(tool_dir, "logs", "history", sample + ".err")
+    # A killed job never copied its stderr from the history to the .err log
+    if not os.path.isfile(err_log) or os.path.getsize(err_log) == 0:
+        stderr = last_attempt_stderr(err_history)
+        if stderr:
+            with open(err_log, "a") as err_file:
+                err_file.write(stderr)
+    for path in (err_log, err_history):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as err_file:
+            print(
+                f"=== SLURM job {job.slurm_id} ended with {job.state}; "
+                "marked as failed by tools/mark_slurm_failed.py",
+                file=err_file,
+            )
 
 
 def main() -> None:

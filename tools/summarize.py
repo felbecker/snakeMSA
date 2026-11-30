@@ -27,6 +27,9 @@ STRUCT_SCORE_COLS = ["lddt_muscle", "lddt_muscle_L", "lddt_muscle_conf",
 DEFAULT_STRUCT_SCORE_COLS = ["lddt_muscle", "lddt_muscle_L", "lddt_muscle_conf",
                              "lddt_muscle_L_conf", "coverage", "lddt_fm"]
 
+#: Default x and y score of --scatterplot_lddt.
+DEFAULT_SCATTER_SCORE_COLS = ["coverage", "lddt_muscle_conf"]
+
 #: Peak GPU memory in MiB, recorded by the align rule. -1 means "not
 #: monitored" (CPU-only tool, or a run made before GPU tracking existed).
 GPU_MEM_COL = "max_gpu_mem"
@@ -98,6 +101,14 @@ argparser.add_argument(
          "the current ones."
 )
 argparser.add_argument(
+    '--graceful', action='store_true',
+    help="Average the scores, runtime and memory of each tool only over the "
+         "alignments it completed, instead of counting a failed alignment "
+         "with score 0. The success column still gives the fraction of "
+         "completed alignments. Comparisons then use only the samples both "
+         "sides completed."
+)
+argparser.add_argument(
     '--barplots', action='store_true',
     help="Create a bar plot (SP-Score, TC, runtime) for each run."
 )
@@ -108,7 +119,12 @@ argparser.add_argument(
          "coverage, lddt_fm; older results also lddt, lddt_ref, "
          "lddt_core, dali_z) with one point per "
          "tool, in the tool's usual color and with its own marker shape. "
-         "Default: lddt_muscle lddt_muscle_L."
+         "Default: coverage lddt_muscle_conf."
+)
+argparser.add_argument(
+    '--lddt_runtime_labels', action='store_true',
+    help="In the scatter plot of --scatterplot_lddt, label each tool's "
+         "point with its mean runtime."
 )
 argparser.add_argument(
     '--average-replicas', action='store_true', dest='average_replicas',
@@ -225,7 +241,19 @@ def make_merged_df(run_names: List[str], tools: Set[str]) -> pd.DataFrame:
             content = content.replace('\t', ' ')
             df = pd.read_csv(io.StringIO(content), index_col=False, sep=' ')
             if TOOL_TIME_COL in df.columns:
-                df[RUNTIME_COL] = df[TOOL_TIME_COL].replace(-1, np.nan)
+                # -1: no tool time recorded (alignment failed, or made before
+                # the ".time" sidecar existed). Fall back to the job time "s",
+                # which also counts conda startup and file copies.
+                missing = df[TOOL_TIME_COL] == -1
+                if missing.any():
+                    print(
+                        f"Warning: {filename} has no {TOOL_TIME_COL} for "
+                        f"{missing.sum()} of {len(df)} samples, using the "
+                        "snakemake job time \"s\" for them (includes conda "
+                        "startup and file copies).",
+                        file=sys.stderr,
+                    )
+                df[RUNTIME_COL] = df[TOOL_TIME_COL].where(~missing, df["s"])
             else:
                 print(
                     f"Warning: {filename} has no {TOOL_TIME_COL} column, "
@@ -310,6 +338,18 @@ def delete_failed(failed: pd.DataFrame, dry: bool = False) -> None:
         n_deleted += len(files)
         print(f"{run_name} / {tool}: {len(group)} failed samples")
     print(f"{'Would delete' if dry else 'Deleted'} {n_deleted} file(s).")
+
+
+def drop_failed_measurements(frame: pd.DataFrame) -> pd.DataFrame:
+    """``frame`` with every score and measurement of a failed sample set to
+    NaN, so that means only cover the samples a tool completed. The rows stay,
+    so that the mean of "success" remains the fraction of completed samples
+    and the bar plots can count the failures."""
+    frame = frame.copy()
+    failed = frame["success"] != 1
+    measured = frame.select_dtypes("number").columns.drop("success")
+    frame.loc[failed, measured] = np.nan
+    return frame
 
 
 def wanted_struct_score_cols() -> List[str]:
@@ -424,6 +464,9 @@ if __name__ == '__main__':
         if args.delete_failed or args.delete_failed_dry:
             delete_failed(failed_df, dry=not args.delete_failed)
         sys.exit(0)
+
+    if args.graceful:
+        df = drop_failed_measurements(df)
 
     if args.average_replicas:
         # Keep the replica id (NaN without a suffix): the bar plots estimate
@@ -684,7 +727,7 @@ if __name__ == '__main__':
                     sort_by_score=not args.fixed_order)
         if args.scatterplot_lddt is not None:
             score_cols = (args.scatterplot_lddt
-                          or list(DEFAULT_STRUCT_SCORE_COLS))
+                          or list(DEFAULT_SCATTER_SCORE_COLS))
             if len(score_cols) != 2:
                 argparser.error("--scatterplot_lddt takes exactly two scores.")
             missing = [c for c in score_cols if c not in df.columns]
@@ -700,4 +743,6 @@ if __name__ == '__main__':
                                  f"_{score_tag}" if both_plots else ""),
                              title=plot_title, font_size=plot_fontsize,
                              tool_name_map=tool_name_map,
-                             sort_by_score=not args.fixed_order)
+                             sort_by_score=not args.fixed_order,
+                             time_col=time_col,
+                             runtime_labels=args.lddt_runtime_labels)

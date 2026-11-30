@@ -47,6 +47,15 @@ def read_out(path: str) -> pd.DataFrame:
         lambda m: f"{int(m[1]) * 24 + int(m[2])}:{m[3]}:{m[4]}",
         content,
     ).replace("\t", " ")
+    # pandas pads short rows silently, which shifts every later column
+    lines = content.splitlines()
+    n_header = len(lines[0].split())
+    for i, line in enumerate(lines[1:], start=2):
+        if line.strip() and len(line.split()) != n_header:
+            raise SystemExit(
+                f"{path}:{i} has {len(line.split())} fields, the header "
+                f"{n_header}. Rebuild it with snakemake --forcerun "
+                "concat_scores.")
     df = pd.read_csv(io.StringIO(content), index_col=False, sep=" ")
     # -1 means "not available"
     df[present(df)] = df[present(df)].replace(-1, np.nan)

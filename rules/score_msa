@@ -25,6 +25,18 @@ LDDT_COLUMNS = {
 FOLDMASON_COLUMN = "lddt_fm"
 #: Structure score columns of the score files, in order.
 STRUCT_COLUMNS = list(LDDT_COLUMNS) + [FOLDMASON_COLUMN]
+#: Structure score columns of score files written by older versions, by their
+#: number. concat_scores picks the header that fits the score files, so a run
+#: scored before a change of STRUCT_COLUMNS can still be concatenated.
+STRUCT_COLUMNS_BY_COUNT = {
+    len(STRUCT_COLUMNS): STRUCT_COLUMNS,
+    3: ["lddt", "lddt_muscle", "lddt_ref"],  # 6480c86 to 0e5ba8f
+    4: ["lddt", "lddt_core", "lddt_muscle", "dali_z"],  # before 6480c86
+    1: ["lddt"],  # before 6f3a1c7
+}
+#: Fields of a score line before the structure scores: sample, success and
+#: the 7 FastSP scores.
+SCORE_PREFIX_FIELDS = 9
 MIN_PLDDT = config.get("min_plddt", 70)
 
 
@@ -544,6 +556,28 @@ rule concat_scores:
             merge_benchmark_column(b, ".gpu", GPU_MEM_COLUMN)
             merge_benchmark_column(b, ".time", TOOL_TIME_COLUMN)
 
+        # the score files of a run scored by an older version have other
+        # structure columns; all of them must have the same ones
+        score_lines = []
+        for s in input.scores:
+            with open(s) as sf:
+                score_lines.append(sf.read().strip())
+        counts = {}
+        for s, line in zip(input.scores, score_lines):
+            n = len(line.split()) - SCORE_PREFIX_FIELDS
+            counts.setdefault(n, s)
+        known = STRUCT_COLUMNS_BY_COUNT.keys()
+        if len(counts) > 1 or not counts.keys() <= known:
+            examples = ", ".join(
+                f"{n} in {s}" for n, s in sorted(counts.items())
+            )
+            raise ValueError(
+                "Score files with unknown or mixed numbers of structure "
+                f"scores ({examples}). Rescore the run with \"rescore\": "
+                "true in its config."
+            )
+        struct_columns = STRUCT_COLUMNS_BY_COUNT[next(iter(counts))]
+
         shell("echo -n 'sample success ' > {output}")
         # write the header
         shell("java -jar FastSP/FastSP.jar"
@@ -551,7 +585,7 @@ rule concat_scores:
                 +" -e " + data_file("aligned", SAMPLES[0])
                 + " | awk '{{print $1}}' \
                     | tr '\n' ' ' >> {output}")
-        shell("echo -n '" + " ".join(STRUCT_COLUMNS) + " ' >> {output}")
+        shell("echo -n '" + " ".join(struct_columns) + " ' >> {output}")
         shell("echo $(head -n 1 " + input.benchmarks[0] + ") >> {output}")
 
         def normalize_line(line):
@@ -564,13 +598,11 @@ rule concat_scores:
             )
             return line.replace('\t', ' ')
 
-        for s,b in zip(input.scores, input.benchmarks):
+        for score_line, b in zip(score_lines, input.benchmarks):
             #row by row for each sample, concatenate the scores and the second
             # line of the benchmark file, fixing any "N day[s], h:m:s" values
             # and normalizing tabs to spaces
             with open(b) as bf:
                 bench_line = normalize_line(bf.readlines()[1].strip())
-            with open(s) as sf:
-                score_line = sf.read().strip()
             with open(output[0], 'a') as out:
                 out.write(f"{score_line} {bench_line}\n")

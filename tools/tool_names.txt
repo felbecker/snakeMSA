@@ -6,6 +6,7 @@ famsa FAMSA
 clustalo Clustal Omega
 kalign Kalign
 mafft MAFFT
+mafft_dpparttree MAFFT DPPartTree
 mafft_3Di MAFFT 3Di
 muscle_super5 Muscle (Super5)
 t-coffee T-Coffee

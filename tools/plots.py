@@ -26,6 +26,7 @@ TOOL_COLOR_INDEX = {
     "clustalo": 5,
     "kalign": 6,
     "mafft": 7,
+    "mafft_dpparttree": 7,
     "mafft_3Di": 8,
     "muscle_super5": 3,
     "t-coffee": 10,
@@ -172,6 +173,36 @@ def draw_runtime(
     rt_ax.spines["right"].set_color("red")
 
 
+def draw_failure_labels(
+    ax: plt.Axes,
+    data: pd.DataFrame,
+    bar_tops: pd.Series,
+    display_order: List[str],
+    font_size: float,
+) -> None:
+    """Above the bar of each tool with failed alignments, a red label
+    "<successful>/<total>" alignments. Tools without failures get none.
+    Raises the top of the y axis to make room for the labels."""
+    if "success" not in data.columns:
+        return
+    successful = (data["success"] == 1).groupby(data["tool"]).sum()
+    total = data.groupby("tool").size()
+    bottom, top = ax.get_ylim()
+    pad = (top - bottom) * 0.05
+    highest = top
+    for i, tool in enumerate(display_order):
+        if successful[tool] == total[tool]:
+            continue
+        y = np.nan_to_num(bar_tops[tool]) + pad
+        ax.text(
+            i, y, f"{successful[tool]}/{total[tool]}",
+            ha="center", va="bottom", color="red",
+            fontsize=font_size * 0.85, fontweight="bold",
+        )
+        highest = max(highest, y + (top - bottom) * 0.08)
+    ax.set_ylim(top=highest)
+
+
 def barplot(
     df: pd.DataFrame,
     run_name: str,
@@ -194,6 +225,8 @@ def barplot(
         already filtered to this run.
         With a ``replica`` column (``--average-replicas``), error bars show
         the standard deviation of the per-replica means over all families.
+        Tools with failed alignments (``success`` != 1) get a red label
+        "<successful>/<total>" above their bar.
     run_name:
         Name used for the default output filename.
     tools:
@@ -277,6 +310,8 @@ def barplot(
     ax.set_xlabel("")
     ax.set_ylabel("SP-Score (fade) / TC (solid)", fontsize=font_size)
     ax.set_ylim(bottom=max(0, y_min - 0.05))
+    draw_failure_labels(ax, data, means["SP-Score"], display_order,
+                        font_size)
     for item in ax.get_xticklabels():
         item.set_rotation(20)
         item.set_size(font_size)
@@ -316,12 +351,14 @@ def scatterplot_lddt(
     df: pd.DataFrame,
     run_name: str,
     tools: Optional[List[str]] = None,
-    score_cols: Sequence[str] = ("lddt_muscle", "lddt_muscle_L"),
+    score_cols: Sequence[str] = ("coverage", "lddt_muscle_conf"),
     output_path: Optional[str] = None,
     title: Optional[str] = None,
     font_size: Optional[int] = None,
     tool_name_map: Optional[dict] = None,
     sort_by_score: bool = True,
+    time_col: str = "s",
+    runtime_labels: bool = False,
 ) -> None:
     """Scatter plot of two structural scores for a single run: one point per
     tool at the mean of both scores over all families, in the usual color
@@ -352,6 +389,10 @@ def scatterplot_lddt(
     sort_by_score:
         Order the legend by the second score. If *False*, use the order of
         *tools* (all tools in *df* in order of appearance if *None*).
+    time_col:
+        Runtime column for the labels, e.g. "s", "tool_s" or "runtime".
+    runtime_labels:
+        Label each point with the mean runtime of its tool.
     """
     sns.set_style("whitegrid")
 
@@ -372,7 +413,20 @@ def scatterplot_lddt(
 
     data = df[df["tool"].isin(order)]
     means = data.groupby("tool")[score_cols].mean()
+    # a tool scored by an older version lacks newer scores (e.g. coverage);
+    # matplotlib would skip its point but keep its legend entry
+    unscored = [t for t in order if means.loc[t].isna().any()]
+    if unscored:
+        print(f"Warning: scatter plot skips {', '.join(unscored)}: no "
+              f"{' or '.join(score_cols)} in their results (rescore the "
+              "run with \"rescore\": true in its config).")
+        order = [t for t in order if t not in unscored]
+    if not order:
+        raise ValueError(
+            f"No tool has both {score_cols[0]} and {score_cols[1]}.")
     names = tool_name_map or {}
+    if runtime_labels:
+        runtimes = data.groupby("tool")[time_col].mean()
 
     font_size = font_size if font_size is not None else 10
     fig, ax = plt.subplots(figsize=(7, 5))
@@ -387,9 +441,18 @@ def scatterplot_lddt(
             edgecolor=".2", linewidth=0.6, zorder=5,
             label=names.get(tool, tool).replace("\n", " "),
         )
+        if runtime_labels and not pd.isna(runtimes[tool]):
+            ax.annotate(
+                format_runtime(runtimes[tool]), (x, y),
+                xytext=(7, 7), textcoords="offset points",
+                fontsize=font_size * 0.8, color="black", zorder=6,
+                path_effects=[pe.withStroke(linewidth=3, foreground="white")],
+            )
 
     ax.set_xlabel(score_label(x_col), fontsize=font_size)
-    ax.set_ylabel(score_label(y_col), fontsize=font_size)
+    # any LDDT variant (lddt_muscle, lddt_fm, ...) is labeled plainly "LDDT"
+    y_label = "LDDT" if "lddt" in y_col.lower() else score_label(y_col)
+    ax.set_ylabel(y_label, fontsize=font_size)
     ax.tick_params(axis="both", labelsize=font_size)
     ax.margins(0.1)
     ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5),

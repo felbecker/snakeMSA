@@ -46,19 +46,7 @@
                 "--compress 1000"
             ]
         },
-        "learnMSA_struct_plm_cluster_id_replica_1": {
-            "command": "conda run --live-stream -n learnMSA python ../learnMSA/learnMSA.py",
-            "params": [
-                "-i {input}",
-                "--struct",
-                "-o {output}",
-                "--work_dir {workdir}",
-                "--save_model",
-                "--seed 0",
-                "--compress 1000"
-            ]
-        },
-        "learnMSA_struct_plm_cluster_id_replica_2": {
+        "learnMSA_struct_replica_2": {
             "command": "conda run --live-stream -n learnMSA python ../learnMSA/learnMSA.py",
             "params": [
                 "-i {input}",
@@ -70,7 +58,7 @@
                 "--compress 1000"
             ]
         },
-        "learnMSA_struct_plm_cluster_id_replica_3": {
+        "learnMSA_struct_replica_3": {
             "command": "conda run --live-stream -n learnMSA python ../learnMSA/learnMSA.py",
             "params": [
                 "-i {input}",
