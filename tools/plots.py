@@ -153,10 +153,13 @@ def resource_cols(data: pd.DataFrame, time_col: str) -> List[str]:
                          if c in data.columns]
 
 
-def tool_resources(data: pd.DataFrame, time_col: str) -> pd.DataFrame:
+def tool_resources(
+    data: pd.DataFrame, time_col: str, memory: bool = True
+) -> pd.DataFrame:
     """Per tool, the mean runtime and the peak RAM and VRAM over all
-    samples (the peak, like the memory reported in the FAMSA2 paper)."""
-    cols = resource_cols(data, time_col)
+    samples (the peak, like the memory reported in the FAMSA2 paper).
+    Without ``memory``, only the runtime, so labels show nothing else."""
+    cols = resource_cols(data, time_col) if memory else [time_col]
     return data.groupby("tool")[cols].agg(
         {c: "mean" if c == time_col else "max" for c in cols})
 
@@ -303,6 +306,7 @@ def barplot(
     runtime_line: bool = False,
     sort_by_score: bool = True,
     label_y: Optional[float] = None,
+    memory_labels: bool = True,
 ) -> None:
     """Create a bar plot for a single run overlaying SP-Score (faded) and TC
     (solid) bars, with mean runtime, peak RAM and (for GPU tools) peak
@@ -343,6 +347,9 @@ def barplot(
         Height (in score units) of the centre of the runtime labels. If
         *None*, halfway between the lowest mean TC and the highest mean
         SP-Score.
+    memory_labels:
+        Show the peak RAM and VRAM in the runtime labels. If *False*, the
+        labels show only the runtime.
     """
     sns.set_style("whitegrid")
 
@@ -359,8 +366,8 @@ def barplot(
         raise ValueError("No matching tools found in the dataframe.")
 
     data = df[df["tool"].isin(order)].copy()
-    means = data.groupby("tool")[["SP-Score", "TC"]].mean().join(
-        tool_resources(data, time_col))
+    resources = tool_resources(data, time_col, memory_labels)
+    means = data.groupby("tool")[["SP-Score", "TC"]].mean().join(resources)
 
     # Apply display-name mapping
     if tool_name_map:
@@ -400,7 +407,7 @@ def barplot(
     y_mid = means["SP-Score"].max()
     if label_y is None:
         label_y = y_min + (y_mid - y_min) / 2
-    draw_runtime(ax, means[resource_cols(data, time_col)], time_col,
+    draw_runtime(ax, means[resources.columns], time_col,
                  display_order, label_y, font_size, runtime_line)
 
     ax.set_xlabel("")
@@ -424,8 +431,24 @@ def barplot(
     plt.close(fig)
 
 
+def lddt_tool_label(col: str) -> Optional[str]:
+    """Display name of an LDDT computed by a specific tool: every
+    ``lddt_muscle*`` variant -> ``LDDT (Muscle)``, ``lddt_fm`` ->
+    ``LDDT (FoldMason)``. *None* for other columns."""
+    if col.startswith("lddt_muscle"):
+        return "LDDT (Muscle)"
+    if col == "lddt_fm":
+        return "LDDT (FoldMason)"
+    return None
+
+
 def score_label(col: str) -> str:
-    """Display name of a score column, e.g. ``lddt_muscle`` -> ``LDDT Muscle``."""
+    """Display name of a score column, e.g. ``lddt_muscle`` ->
+    ``LDDT (Muscle)`` (see ``lddt_tool_label``), ``lddt_core`` ->
+    ``LDDT Core``."""
+    named = lddt_tool_label(col)
+    if named is not None:
+        return named
     words = []
     for word in col.split("_"):
         if "lddt" in word.lower():
@@ -455,6 +478,7 @@ def scatterplot_lddt(
     sort_by_score: bool = True,
     time_col: str = "s",
     runtime_labels: bool = False,
+    memory_labels: bool = True,
 ) -> None:
     """Scatter plot of two structural scores for a single run: one point per
     tool at the mean of both scores over all families, in the usual color
@@ -490,6 +514,9 @@ def scatterplot_lddt(
     runtime_labels:
         Label each point with the mean runtime, peak RAM and (for GPU
         tools) peak VRAM of its tool.
+    memory_labels:
+        Show the peak RAM and VRAM in the runtime labels. If *False*, the
+        labels show only the runtime.
     """
     sns.set_style("whitegrid")
 
@@ -523,7 +550,7 @@ def scatterplot_lddt(
             f"No tool has both {score_cols[0]} and {score_cols[1]}.")
     names = tool_name_map or {}
     if runtime_labels:
-        resources = tool_resources(data, time_col)
+        resources = tool_resources(data, time_col, memory_labels)
 
     font_size = font_size if font_size is not None else 10
     fig, ax = plt.subplots(figsize=(7, 5))
@@ -547,8 +574,10 @@ def scatterplot_lddt(
             )
 
     ax.set_xlabel(score_label(x_col), fontsize=font_size)
-    # any LDDT variant (lddt_muscle, lddt_fm, ...) is labeled plainly "LDDT"
-    y_label = "LDDT" if "lddt" in y_col.lower() else score_label(y_col)
+    # the LDDT of Muscle or FoldMason is named after the tool, any older
+    # LDDT variant (lddt, lddt_ref, lddt_core) is labeled plainly "LDDT"
+    y_label = lddt_tool_label(y_col) or (
+        "LDDT" if "lddt" in y_col.lower() else score_label(y_col))
     ax.set_ylabel(y_label, fontsize=font_size)
     ax.tick_params(axis="both", labelsize=font_size)
     ax.margins(0.1)

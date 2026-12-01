@@ -167,6 +167,11 @@ argparser.add_argument(
          "mean TC and the highest mean SP-Score."
 )
 argparser.add_argument(
+    '--no_memory_labels', action='store_false', dest='memory_labels',
+    help="Show only the runtime in the runtime labels of the bar plot and "
+         "of --lddt_runtime_labels, without the peak RAM and VRAM."
+)
+argparser.add_argument(
     '--barplot_output', type=str, default=None, metavar='PATH',
     help="Where to save plots. A path with an extension (e.g. "
          "figs/my_plot.pdf) is used as the file name; anything else is "
@@ -750,6 +755,7 @@ if __name__ == '__main__':
                     title=plot_title, font_size=plot_fontsize, tool_name_map=tool_name_map,
                     time_col=time_col, runtime_line=args.runtime_line,
                     label_y=args.barplot_label_y,
+                    memory_labels=args.memory_labels,
                     sort_by_score=not args.fixed_order)
         if args.scatterplot_lddt is not None:
             score_cols = (args.scatterplot_lddt
@@ -771,4 +777,5 @@ if __name__ == '__main__':
                              tool_name_map=tool_name_map,
                              sort_by_score=not args.fixed_order,
                              time_col=time_col,
-                             runtime_labels=args.lddt_runtime_labels)
+                             runtime_labels=args.lddt_runtime_labels,
+                             memory_labels=args.memory_labels)
