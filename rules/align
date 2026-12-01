@@ -241,8 +241,11 @@ def align_sample(input, output, params, log, threads, wildcards):
             os.makedirs(paths["workdir"])
             tool_command = absolute_command_paths(tool_command)
 
+        # {sample} is the sample name without extension
         cmd = (tool_command + " " + argstring).format(
-            threads=threads, **paths
+            threads=threads,
+            sample=os.path.splitext(wildcards.sample)[0],
+            **paths,
         )
 
         print("Running command: ", cmd)
