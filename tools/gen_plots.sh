@@ -74,6 +74,6 @@ done
 python tools/summarize.py -i learnMSA_afdb_clusters_train_emitT_decode competition_pub_afdb_clusters_train \
 --all \
 --scatterplot_lddt lddt_fm lddt_muscle_conf \
---barplot_title "HomFam" --barplot_fontsize 12 --no_memory_labels \
+--barplot_title "3Di emitter temperature" --barplot_fontsize 12 --no_memory_labels \
 --barplot_tool_names tools/tool_names.txt \
 --marker_groups 'learnMSA.*'
