@@ -462,8 +462,27 @@ def score_label(col: str) -> str:
 #: Marker shapes of the tools drawn as single points next to the curve.
 OTHER_TOOL_MARKERS = ["s", "^", "D", "v", "P", "X", "*", "<", ">"]
 
-#: Marker shapes of the tools in the scatter plot, one per tool.
+#: Marker shapes of the scatter plot, one per tool or group of tools.
 SCATTER_MARKERS = ["o"] + OTHER_TOOL_MARKERS + ["h", "p"]
+
+
+def group_tools(
+    tools: List[str], patterns: Optional[Sequence[str]] = None,
+) -> List[List[str]]:
+    """Split ``tools`` into groups, keeping their order within each group.
+
+    Group i holds the tools whose name fully matches the regular expression
+    ``patterns[i]`` and none before it; a last group holds the tools no
+    pattern matches. Without ``patterns`` every tool is its own group.
+    """
+    if patterns is None:
+        return [[tool] for tool in tools]
+    groups = [[] for _ in range(len(patterns) + 1)]
+    for tool in tools:
+        k = next((i for i, p in enumerate(patterns) if re.fullmatch(p, tool)),
+                 len(patterns))
+        groups[k].append(tool)
+    return groups
 
 
 def scatterplot_lddt(
@@ -479,10 +498,11 @@ def scatterplot_lddt(
     time_col: str = "s",
     runtime_labels: bool = False,
     memory_labels: bool = True,
+    marker_groups: Optional[Sequence[str]] = None,
 ) -> None:
     """Scatter plot of two structural scores for a single run: one point per
     tool at the mean of both scores over all families, in the usual color
-    of the tool and with its own marker shape.
+    of the tool and with the marker shape of its group (by default its own).
 
     Parameters
     ----------
@@ -517,6 +537,12 @@ def scatterplot_lddt(
     memory_labels:
         Show the peak RAM and VRAM in the runtime labels. If *False*, the
         labels show only the runtime.
+    marker_groups:
+        Regular expressions, each matching the full names of a group of
+        tools; the tools no expression matches form a last group. All tools
+        of a group share a marker shape and the groups come first to last
+        in the legend, see ``group_tools``. If *None*, every tool gets its
+        own marker shape.
     """
     sns.set_style("whitegrid")
 
@@ -548,6 +574,10 @@ def scatterplot_lddt(
     if not order:
         raise ValueError(
             f"No tool has both {score_cols[0]} and {score_cols[1]}.")
+    groups = group_tools(order, marker_groups)
+    order = [tool for group in groups for tool in group]
+    markers = {tool: SCATTER_MARKERS[k % len(SCATTER_MARKERS)]
+               for k, group in enumerate(groups) for tool in group}
     names = tool_name_map or {}
     if runtime_labels:
         resources = tool_resources(data, time_col, memory_labels)
@@ -557,11 +587,11 @@ def scatterplot_lddt(
     fig.suptitle(title if title is not None else run_name,
                  fontsize=font_size + 2, fontweight="bold")
 
-    for k, tool in enumerate(order):
+    for tool in order:
         x, y = means.loc[tool, x_col], means.loc[tool, y_col]
         ax.scatter(
             x, y, s=80, color=tool_color(tool),
-            marker=SCATTER_MARKERS[k % len(SCATTER_MARKERS)],
+            marker=markers[tool],
             edgecolor=".2", linewidth=0.6, zorder=5,
             label=names.get(tool, tool).replace("\n", " "),
         )

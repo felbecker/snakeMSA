@@ -11,3 +11,11 @@ mafft_3Di MAFFT 3Di
 muscle_super5 Muscle (Super5)
 t-coffee T-Coffee
 foldmason FoldMason
+muscle_3d Muscle-3D
+learnMSA_struct_emitT_0_5_replica_1 learnMSA 3Di T=0.5
+learnMSA_struct_emitT_1_0_replica_1 learnMSA 3Di T=1
+learnMSA_struct_emitT_1_5_replica_1 learnMSA 3Di T=1.5
+learnMSA_struct_emitT_2_0_replica_1 learnMSA 3Di T=2
+learnMSA_struct_emitT_3_0_replica_1 learnMSA 3Di T=3
+learnMSA_struct_emitT_5_0_replica_1 learnMSA 3Di T=5
+learnMSA_struct_emitT_10_0_replica_1 learnMSA 3Di T=10

@@ -5,6 +5,7 @@ python tools/summarize.py -i learnMSA_pub_homfam competition_pub_homfam \
 --barplots --barplot_title "HomFam" --barplot_fontsize 12 --barplot_label_y 0.5 \
 --barplot_tool_names tools/tool_names.txt
 
+# HomFam LDDT
 python tools/summarize.py -i learnMSA_pub_homfam competition_pub_homfam \
 --average-replicas --all \
 --tools learnMSA learnMSA_struct clustalo famsa mafft muscle_super5 t-coffee kalign \
@@ -39,14 +40,16 @@ python tools/summarize.py -i learnMSA_pub_afdb_clusters competition_pub_afdb_clu
 --tools learnMSA learnMSA_struct famsa foldmason muscle_3d muscle_3d_super7 \
 --scatterplot_lddt lddt_fm lddt_muscle_conf \
 --barplot_title "AFDB Clusters" --barplot_fontsize 12 --no_memory_labels \
---barplot_tool_names tools/tool_names_pdb.txt --lddt_runtime_labels
+--barplot_tool_names tools/tool_names_pdb.txt --lddt_runtime_labels \
+--marker_groups 'learnMSA_struct|foldmason|muscle_3d.*'
 
 # AFDB Max Cluster
 python tools/summarize.py -i learnMSA_pub_afdb_max_cluster competition_pub_afdb_max_cluster \
 --average-replicas --all \
 --scatterplot_lddt lddt_fm lddt_muscle_conf \
 --barplot_title "AFDB Max Cluster (35k)" --barplot_fontsize 12 --no_memory_labels \
---barplot_tool_names tools/tool_names_pdb.txt --lddt_runtime_labels
+--barplot_tool_names tools/tool_names_pdb.txt --lddt_runtime_labels \
+--marker_groups 'learnMSA_struct|foldmason|muscle_3d.*'
 
 # Homologous embeddings
 python tools/summarize.py -i reuse_learnMSA_struct learnMSA_pub_homfam \
@@ -66,3 +69,11 @@ python tools/summarize_size_scaling.py --run learnMSA_scale \
 --tool_names tools/tool_names.txt \
 --output plots/learnMSA_scale_$score.pdf
 done
+
+# emitter temperature
+python tools/summarize.py -i learnMSA_afdb_clusters_train_emitT_decode competition_pub_afdb_clusters_train \
+--all \
+--scatterplot_lddt lddt_fm lddt_muscle_conf \
+--barplot_title "HomFam" --barplot_fontsize 12 --no_memory_labels \
+--barplot_tool_names tools/tool_names.txt \
+--marker_groups 'learnMSA.*'

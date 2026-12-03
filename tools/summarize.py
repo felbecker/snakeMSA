@@ -126,6 +126,15 @@ argparser.add_argument(
          "Default: coverage lddt_muscle_conf."
 )
 argparser.add_argument(
+    '--marker_groups', nargs='+', default=None, metavar='REGEX',
+    help="In the scatter plot of --scatterplot_lddt, group the tools by "
+         "regular expressions that must match the full tool name (a tool "
+         "joins the first group it matches); the tools no expression "
+         "matches form a last group. All tools of a group share a marker "
+         "shape, and the legend lists the groups in this order. Default: "
+         "every tool has its own marker shape."
+)
+argparser.add_argument(
     '--lddt_runtime_labels', action='store_true',
     help="In the scatter plot of --scatterplot_lddt, label each tool's "
          "point with its mean runtime, peak RAM and (for GPU tools) peak "
@@ -778,4 +787,5 @@ if __name__ == '__main__':
                              sort_by_score=not args.fixed_order,
                              time_col=time_col,
                              runtime_labels=args.lddt_runtime_labels,
-                             memory_labels=args.memory_labels)
+                             memory_labels=args.memory_labels,
+                             marker_groups=args.marker_groups)
